@@ -32,6 +32,7 @@ const downloadCsv = document.querySelector("#downloadCsv");
 
 const workCanvas = document.createElement("canvas");
 const workCtx = workCanvas.getContext("2d", { willReadFrequently: true });
+const selectionMargin = 0.04;
 
 function parseAnswerKey() {
   const key = new Map();
@@ -106,14 +107,15 @@ function drawSourceToCanvas(source) {
 
 function sampleFillRatio(imageData, cx, cy, radius) {
   const { data, width, height } = imageData;
-  const r2 = radius * radius;
+  const sampleRadius = radius * 0.62;
+  const r2 = sampleRadius * sampleRadius;
   let dark = 0;
   let total = 0;
 
-  const x0 = Math.max(0, Math.floor(cx - radius));
-  const x1 = Math.min(width - 1, Math.ceil(cx + radius));
-  const y0 = Math.max(0, Math.floor(cy - radius));
-  const y1 = Math.min(height - 1, Math.ceil(cy + radius));
+  const x0 = Math.max(0, Math.floor(cx - sampleRadius));
+  const x1 = Math.min(width - 1, Math.ceil(cx + sampleRadius));
+  const y0 = Math.max(0, Math.floor(cy - sampleRadius));
+  const y1 = Math.min(height - 1, Math.ceil(cy + sampleRadius));
 
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
@@ -130,10 +132,46 @@ function sampleFillRatio(imageData, cx, cy, radius) {
   return total ? dark / total : 0;
 }
 
+function median(values) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length % 2) return sorted[middle];
+  return (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function classifyQuestion(scores, minBaselineLift) {
+  if (!scores.length) return { selected: [], status: "blank", answer: "", baseline: 0 };
+
+  const ranked = [...scores].sort((a, b) => b.fillRatio - a.fillRatio);
+  const best = ranked[0];
+  const second = ranked[1] || { fillRatio: 0 };
+  const baselineSampleSize = Math.max(1, Math.min(5, ranked.length - 2));
+  const baselineCandidates = ranked
+    .slice(-baselineSampleSize)
+    .map((score) => score.fillRatio);
+  const baseline = median(baselineCandidates);
+  const lift = best.fillRatio - baseline;
+  const lead = best.fillRatio - second.fillRatio;
+
+  if (lift < minBaselineLift) {
+    return { selected: [], status: "blank", answer: "", baseline, best, second, lift, lead };
+  }
+
+  if (lead < selectionMargin) {
+    const selected = ranked.filter(
+      (score) => score.fillRatio - baseline >= minBaselineLift && best.fillRatio - score.fillRatio <= selectionMargin
+    );
+    return { selected, status: "multiple", answer: "x", baseline, best, second, lift, lead };
+  }
+
+  return { selected: [best], status: "selected", answer: best.choice, baseline, best, second, lift, lead };
+}
+
 function gradeFrame() {
   const guide = getGuideRect();
   const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const minFillRatio = Number(fillThreshold.value);
+  const minBaselineLift = Number(fillThreshold.value);
   const answerKey = parseAnswerKey();
   const scoresByQuestion = new Map();
 
@@ -148,7 +186,7 @@ function gradeFrame() {
       cy,
       radius,
       fillRatio,
-      filled: fillRatio >= minFillRatio,
+      filled: false,
     };
     if (!scoresByQuestion.has(bubble.question)) scoresByQuestion.set(bubble.question, []);
     scoresByQuestion.get(bubble.question).push(score);
@@ -158,17 +196,13 @@ function gradeFrame() {
   for (let question = 1; question <= 10; question += 1) {
     const questionKey = String(question);
     const scores = scoresByQuestion.get(questionKey) || [];
-    const filled = scores.filter((score) => score.filled);
+    const decision = classifyQuestion(scores, minBaselineLift);
+    const filled = decision.selected;
+    for (const score of scores) score.filled = filled.includes(score);
     const expected = answerKey.get(questionKey) || "";
-    let answer = "";
-    let status = "blank";
-    if (filled.length === 1) {
-      answer = filled[0].choice;
-      status = filled[0].choice === expected ? "correct" : "wrong";
-    } else if (filled.length > 1) {
-      answer = "x";
-      status = "multiple";
-    }
+    const answer = decision.answer;
+    let status = decision.status;
+    if (status === "selected") status = answer === expected ? "correct" : "wrong";
     results.push({
       question: questionKey,
       answer,
@@ -177,6 +211,9 @@ function gradeFrame() {
       correct: status === "correct",
       scores,
       selectedMarks: filled.map((score) => score.choice).join(";"),
+      baseline: decision.baseline,
+      bestLift: decision.lift,
+      bestLead: decision.lead,
     });
   }
 

@@ -26,6 +26,12 @@ class BubbleScore:
     filled: bool
 
 
+DEFAULT_BUBBLE_MASK_SCALE = 0.65
+DEFAULT_RELATIVE_FILL_DELTA = 0.06
+DEFAULT_MIN_CHOICE_GAP = 0.04
+DEFAULT_BASELINE_COUNT = 5
+
+
 AIUEOKAKI_CHOICES = ["ア", "イ", "ウ", "エ", "オ", "カ", "キ"]
 
 
@@ -104,7 +110,7 @@ def score_layout_fit(image: np.ndarray, bubbles: list[Bubble], dark_threshold: i
         height, width = gray.shape[:2]
         if not (bubble.radius <= bubble.x < width - bubble.radius and bubble.radius <= bubble.y < height - bubble.radius):
             return -1.0
-        values.append(score_bubble(gray, bubble, dark_threshold, min_fill_ratio=1.0).fill_ratio)
+        values.append(score_bubble(gray, bubble, dark_threshold, min_fill_ratio=1.0, mask_radius_scale=1.0).fill_ratio)
     return float(np.mean(values)) if values else -1.0
 
 
@@ -235,19 +241,26 @@ def crop_student_id(image: np.ndarray, output_dir: Path) -> str:
     return str(crop_path)
 
 
-def score_bubble(gray: np.ndarray, bubble: Bubble, dark_threshold: int, min_fill_ratio: float) -> BubbleScore:
+def score_bubble(
+    gray: np.ndarray,
+    bubble: Bubble,
+    dark_threshold: int,
+    min_fill_ratio: float,
+    mask_radius_scale: float = DEFAULT_BUBBLE_MASK_SCALE,
+) -> BubbleScore:
     height, width = gray.shape[:2]
-    x0 = max(0, bubble.x - bubble.radius)
-    y0 = max(0, bubble.y - bubble.radius)
-    x1 = min(width, bubble.x + bubble.radius + 1)
-    y1 = min(height, bubble.y + bubble.radius + 1)
+    score_radius = max(1, int(round(bubble.radius * mask_radius_scale)))
+    x0 = max(0, bubble.x - score_radius)
+    y0 = max(0, bubble.y - score_radius)
+    x1 = min(width, bubble.x + score_radius + 1)
+    y1 = min(height, bubble.y + score_radius + 1)
 
     roi = gray[y0:y1, x0:x1]
     if roi.size == 0:
         raise ValueError(f"Bubble is outside the image: {bubble}")
 
     yy, xx = np.ogrid[y0:y1, x0:x1]
-    mask = (xx - bubble.x) ** 2 + (yy - bubble.y) ** 2 <= bubble.radius**2
+    mask = (xx - bubble.x) ** 2 + (yy - bubble.y) ** 2 <= score_radius**2
     dark = roi[mask] < dark_threshold
     fill_ratio = float(np.count_nonzero(dark) / np.count_nonzero(mask))
     return BubbleScore(bubble=bubble, fill_ratio=fill_ratio, filled=fill_ratio >= min_fill_ratio)
@@ -267,19 +280,20 @@ def grade_questions(
     results: list[dict[str, object]] = []
     for question in sorted(grouped.keys(), key=lambda value: int(value) if value.isdigit() else value):
         question_scores = sorted(grouped[question], key=lambda score: score.bubble.choice)
-        filled = [score for score in question_scores if score.filled]
-        strongest = max(question_scores, key=lambda score: score.fill_ratio)
-        selected = ";".join(score.bubble.choice for score in filled)
-        mark_status = "blank"
+        mark_status, filled, strongest, _baseline, _fill_delta, _choice_gap = classify_question_marks(
+            question_scores,
+            relative_fill_delta,
+            min_choice_gap,
+            baseline_count,
+        )
+        selected = ";".join(score.bubble.choice for score in sorted(filled, key=lambda score: score.bubble.choice))
         displayed_answer = ""
-        if len(filled) == 1:
-            mark_status = "single"
+        if mark_status == "single" and len(filled) == 1:
             displayed_answer = filled[0].bubble.choice
-        elif len(filled) > 1:
-            mark_status = "multiple"
+        elif mark_status == "multiple":
             displayed_answer = "x"
         expected = answer_key.get(question, "")
-        is_correct = len(filled) == 1 and filled[0].bubble.choice == expected
+        is_correct = mark_status == "single" and len(filled) == 1 and filled[0].bubble.choice == expected
 
         results.append(
             {
@@ -289,17 +303,87 @@ def grade_questions(
                 "expected": expected,
                 "mark_status": mark_status,
                 "correct": is_correct,
-                "strongest_choice": strongest.bubble.choice,
-                "strongest_fill_ratio": round(strongest.fill_ratio, 4),
+                "strongest_choice": strongest.bubble.choice if strongest else "",
+                "strongest_fill_ratio": round(strongest.fill_ratio, 4) if strongest else 0.0,
                 "all_fill_ratios": ";".join(
                     f"{score.bubble.choice}:{score.fill_ratio:.4f}" for score in question_scores
                 ),
             }
         )
     return results
+def baseline_fill_ratio(question_scores: list[BubbleScore], baseline_count: int = DEFAULT_BASELINE_COUNT) -> float:
+    ratios = sorted(score.fill_ratio for score in question_scores)
+    if not ratios:
+        return 0.0
+    baseline_count = max(1, baseline_count)
+    if len(ratios) <= 2:
+        baseline_values = ratios[:1]
+    else:
+        baseline_values = ratios[: min(baseline_count, len(ratios) - 2)]
+    return float(np.median(baseline_values))
+
+
+def classify_question_marks(
+    question_scores: list[BubbleScore],
+    relative_fill_delta: float = DEFAULT_RELATIVE_FILL_DELTA,
+    min_choice_gap: float = DEFAULT_MIN_CHOICE_GAP,
+    baseline_count: int = DEFAULT_BASELINE_COUNT,
+) -> tuple[str, list[BubbleScore], BubbleScore | None, float, float, float]:
+    if not question_scores:
+        return "blank", [], None, 0.0, 0.0, 0.0
+
+    ranked = sorted(question_scores, key=lambda score: score.fill_ratio, reverse=True)
+    best = ranked[0]
+    second_ratio = ranked[1].fill_ratio if len(ranked) > 1 else 0.0
+    baseline = baseline_fill_ratio(question_scores, baseline_count)
+    fill_delta = best.fill_ratio - baseline
+    choice_gap = best.fill_ratio - second_ratio
+
+    if fill_delta < relative_fill_delta:
+        return "blank", [], best, baseline, fill_delta, choice_gap
+    if choice_gap < min_choice_gap:
+        selected = [
+            score
+            for score in ranked
+            if best.fill_ratio - score.fill_ratio < min_choice_gap
+            and score.fill_ratio - baseline >= relative_fill_delta
+        ]
+        return "multiple", selected or ranked[:2], best, baseline, fill_delta, choice_gap
+    return "single", [best], best, baseline, fill_delta, choice_gap
+
+
+def apply_relative_fill_flags(
+    scores: list[BubbleScore],
+    relative_fill_delta: float = DEFAULT_RELATIVE_FILL_DELTA,
+    min_choice_gap: float = DEFAULT_MIN_CHOICE_GAP,
+    baseline_count: int = DEFAULT_BASELINE_COUNT,
+) -> list[BubbleScore]:
+    selected = {
+        (score.bubble.question, score.bubble.choice)
+        for question_scores in group_scores(scores).values()
+        for score in classify_question_marks(
+            question_scores,
+            relative_fill_delta,
+            min_choice_gap,
+            baseline_count,
+        )[1]
+    }
+    return [
+        BubbleScore(
+            bubble=score.bubble,
+            fill_ratio=score.fill_ratio,
+            filled=(score.bubble.question, score.bubble.choice) in selected,
+        )
+        for score in scores
+    ]
+
+
 
 
 def write_results(path: Path, results: list[dict[str, object]]) -> None:
+    relative_fill_delta: float = DEFAULT_RELATIVE_FILL_DELTA,
+    min_choice_gap: float = DEFAULT_MIN_CHOICE_GAP,
+    baseline_count: int = DEFAULT_BASELINE_COUNT,
     fieldnames = [
         "question",
         "answer",
@@ -414,10 +498,22 @@ def main() -> None:
     bubbles = detect_aiueokaki_layout(image) if args.sheet_format == "aiueokaki" else fixed_layout
     answer_key = read_answer_key(args.answer_key)
     scores = [
-        score_bubble(gray, bubble, args.dark_threshold, args.min_fill_ratio)
+        score_bubble(gray, bubble, args.dark_threshold, args.min_fill_ratio, args.bubble_mask_scale)
         for bubble in bubbles
     ]
-    results = grade_questions(group_scores(scores), answer_key)
+    results = grade_questions(
+        group_scores(scores),
+        answer_key,
+        args.relative_fill_delta,
+        args.min_choice_gap,
+        args.baseline_count,
+    )
+    annotated_scores = apply_relative_fill_flags(
+        scores,
+        args.relative_fill_delta,
+        args.min_choice_gap,
+        args.baseline_count,
+    )
 
     correct_count = sum(1 for row in results if row["correct"])
     student_id_crop = crop_student_id(image, args.output_dir)
@@ -425,6 +521,30 @@ def main() -> None:
         "image": str(args.image),
         "layout": str(args.layout) if args.layout else None,
         "sheet_format": args.sheet_format,
+    parser.add_argument(
+        "--relative-fill-delta",
+        type=float,
+        default=DEFAULT_RELATIVE_FILL_DELTA,
+        help="Best choice must exceed the per-question blank baseline by this ratio.",
+    )
+    parser.add_argument(
+        "--min-choice-gap",
+        type=float,
+        default=DEFAULT_MIN_CHOICE_GAP,
+        help="Best choice must exceed the second choice by this ratio for a single mark.",
+    )
+    parser.add_argument(
+        "--bubble-mask-scale",
+        type=float,
+        default=DEFAULT_BUBBLE_MASK_SCALE,
+        help="Fraction of each bubble radius used for dark-pixel scoring.",
+    )
+    parser.add_argument(
+        "--baseline-count",
+        type=int,
+        default=DEFAULT_BASELINE_COUNT,
+        help="Number of low-fill choices used to estimate the per-question blank baseline.",
+    )
         "answer_key": str(args.answer_key),
         "pdf_page": args.pdf_page if args.image.suffix.lower() == ".pdf" else None,
         "pdf_dpi": args.pdf_dpi if args.image.suffix.lower() == ".pdf" else None,
@@ -443,7 +563,7 @@ def main() -> None:
         json.dumps(summary, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    annotated = draw_annotation(image, scores, answer_key)
+    annotated = draw_annotation(image, annotated_scores, answer_key)
     cv2.imwrite(str(args.output_dir / "annotated.png"), annotated)
     write_summary_csv(args.output_dir / "summary.csv", summary)
 
@@ -452,3 +572,7 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+        "relative_fill_delta": args.relative_fill_delta,
+        "min_choice_gap": args.min_choice_gap,
+        "bubble_mask_scale": args.bubble_mask_scale,
+        "baseline_count": args.baseline_count,
