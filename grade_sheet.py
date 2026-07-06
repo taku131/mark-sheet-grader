@@ -199,20 +199,53 @@ def find_regular_sequence(
     return best
 
 
-def detect_aiueokaki_layout(image: np.ndarray, radius: int = 24) -> list[Bubble]:
+def detect_aiueokaki_layout(image: np.ndarray, radius: int | None = None) -> list[Bubble]:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     dark = gray < 150
 
     col_counts = dark.sum(axis=0)
     row_counts = dark.sum(axis=1)
-    x_lines = grouped_line_centers(col_counts, threshold=180)
-    y_lines = grouped_line_centers(row_counts, threshold=250)
 
-    # The answer table has eight equally spaced vertical boundaries around seven choices.
-    best_x = find_regular_sequence(x_lines, length=8, min_gap=150, max_gap=230, max_error=25)
+    best_x: list[int] = []
+    best_y: list[int] = []
+    best_score: float | None = None
+    for x_threshold in (220, 180, 150, 120, 100, 80, 60, 40):
+        x_lines = grouped_line_centers(col_counts, threshold=x_threshold)
+        x_options: list[tuple[list[int], int]] = []
+        full_x = find_regular_sequence(x_lines, length=9, min_gap=120, max_gap=260, max_error=30)
+        if len(full_x) == 9:
+            x_options.append((full_x[1:], 80))
+        answer_x = find_regular_sequence(x_lines, length=8, min_gap=120, max_gap=260, max_error=30)
+        if len(answer_x) == 8:
+            x_options.append((answer_x, 0))
+        if not x_options:
+            continue
 
-    # The ten question rows have eleven equally spaced horizontal boundaries.
-    best_y = find_regular_sequence(y_lines, length=11, min_gap=55, max_gap=95, max_error=18)
+        for y_threshold in (260, 220, 180, 150, 120, 100, 80, 60, 40):
+            y_lines = grouped_line_centers(row_counts, threshold=y_threshold)
+            y_options: list[tuple[list[int], int]] = []
+            full_y = find_regular_sequence(y_lines, length=12, min_gap=35, max_gap=120, max_error=24)
+            if len(full_y) == 12:
+                y_options.append((full_y[1:], 80))
+            answer_y = find_regular_sequence(y_lines, length=11, min_gap=35, max_gap=120, max_error=24)
+            if len(answer_y) == 11:
+                y_options.append((answer_y, 0))
+            if not y_options:
+                continue
+
+            for candidate_x, x_bonus in x_options:
+                for candidate_y, y_bonus in y_options:
+                    x_step = (candidate_x[-1] - candidate_x[0]) / 7
+                    y_step = (candidate_y[-1] - candidate_y[0]) / 10
+                    aspect = x_step / y_step if y_step else 0
+                    if x_step < 120 or y_step < 45 or not 1.6 <= aspect <= 3.6:
+                        continue
+
+                    score = x_threshold + y_threshold + x_bonus + y_bonus - abs(aspect - 2.7) * 20
+                    if best_score is None or score > best_score:
+                        best_x = candidate_x
+                        best_y = candidate_y
+                        best_score = score
 
     if len(best_x) != 8 or len(best_y) != 11:
         raise ValueError(
@@ -222,6 +255,10 @@ def detect_aiueokaki_layout(image: np.ndarray, radius: int = 24) -> list[Bubble]
 
     x_centers = [(best_x[i] + best_x[i + 1]) // 2 for i in range(7)]
     y_centers = [(best_y[i] + best_y[i + 1]) // 2 for i in range(10)]
+    if radius is None:
+        x_step = (best_x[-1] - best_x[0]) / 7
+        y_step = (best_y[-1] - best_y[0]) / 10
+        radius = max(12, min(30, int(round(min(x_step, y_step) * 0.32))))
     return [
         Bubble(str(question_index), choice, x, y, radius)
         for question_index, y in enumerate(y_centers, start=1)
@@ -273,44 +310,6 @@ def group_scores(scores: list[BubbleScore]) -> dict[str, list[BubbleScore]]:
     return grouped
 
 
-def grade_questions(
-    grouped: dict[str, list[BubbleScore]],
-    answer_key: dict[str, str],
-) -> list[dict[str, object]]:
-    results: list[dict[str, object]] = []
-    for question in sorted(grouped.keys(), key=lambda value: int(value) if value.isdigit() else value):
-        question_scores = sorted(grouped[question], key=lambda score: score.bubble.choice)
-        mark_status, filled, strongest, _baseline, _fill_delta, _choice_gap = classify_question_marks(
-            question_scores,
-            relative_fill_delta,
-            min_choice_gap,
-            baseline_count,
-        )
-        selected = ";".join(score.bubble.choice for score in sorted(filled, key=lambda score: score.bubble.choice))
-        displayed_answer = ""
-        if mark_status == "single" and len(filled) == 1:
-            displayed_answer = filled[0].bubble.choice
-        elif mark_status == "multiple":
-            displayed_answer = "x"
-        expected = answer_key.get(question, "")
-        is_correct = mark_status == "single" and len(filled) == 1 and filled[0].bubble.choice == expected
-
-        results.append(
-            {
-                "question": question,
-                "answer": displayed_answer,
-                "selected_marks": selected,
-                "expected": expected,
-                "mark_status": mark_status,
-                "correct": is_correct,
-                "strongest_choice": strongest.bubble.choice if strongest else "",
-                "strongest_fill_ratio": round(strongest.fill_ratio, 4) if strongest else 0.0,
-                "all_fill_ratios": ";".join(
-                    f"{score.bubble.choice}:{score.fill_ratio:.4f}" for score in question_scores
-                ),
-            }
-        )
-    return results
 def baseline_fill_ratio(question_scores: list[BubbleScore], baseline_count: int = DEFAULT_BASELINE_COUNT) -> float:
     ratios = sorted(score.fill_ratio for score in question_scores)
     if not ratios:
@@ -378,12 +377,50 @@ def apply_relative_fill_flags(
     ]
 
 
-
-
-def write_results(path: Path, results: list[dict[str, object]]) -> None:
+def grade_questions(
+    grouped: dict[str, list[BubbleScore]],
+    answer_key: dict[str, str],
     relative_fill_delta: float = DEFAULT_RELATIVE_FILL_DELTA,
     min_choice_gap: float = DEFAULT_MIN_CHOICE_GAP,
     baseline_count: int = DEFAULT_BASELINE_COUNT,
+) -> list[dict[str, object]]:
+    results: list[dict[str, object]] = []
+    for question in sorted(grouped.keys(), key=lambda value: int(value) if value.isdigit() else value):
+        question_scores = sorted(grouped[question], key=lambda score: score.bubble.choice)
+        mark_status, filled, strongest, _baseline, _fill_delta, _choice_gap = classify_question_marks(
+            question_scores,
+            relative_fill_delta,
+            min_choice_gap,
+            baseline_count,
+        )
+        selected = ";".join(score.bubble.choice for score in sorted(filled, key=lambda score: score.bubble.choice))
+        displayed_answer = ""
+        if mark_status == "single" and len(filled) == 1:
+            displayed_answer = filled[0].bubble.choice
+        elif mark_status == "multiple":
+            displayed_answer = "x"
+        expected = answer_key.get(question, "")
+        is_correct = mark_status == "single" and len(filled) == 1 and filled[0].bubble.choice == expected
+
+        results.append(
+            {
+                "question": question,
+                "answer": displayed_answer,
+                "selected_marks": selected,
+                "expected": expected,
+                "mark_status": mark_status,
+                "correct": is_correct,
+                "strongest_choice": strongest.bubble.choice if strongest else "",
+                "strongest_fill_ratio": round(strongest.fill_ratio, 4) if strongest else 0.0,
+                "all_fill_ratios": ";".join(
+                    f"{score.bubble.choice}:{score.fill_ratio:.4f}" for score in question_scores
+                ),
+            }
+        )
+    return results
+
+
+def write_results(path: Path, results: list[dict[str, object]]) -> None:
     fieldnames = [
         "question",
         "answer",
@@ -472,6 +509,30 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--dark-threshold", type=int, default=120, help="Pixels below this are dark.")
     parser.add_argument("--min-fill-ratio", type=float, default=0.28, help="Dark-pixel ratio required.")
+    parser.add_argument(
+        "--relative-fill-delta",
+        type=float,
+        default=DEFAULT_RELATIVE_FILL_DELTA,
+        help="Best choice must exceed the per-question blank baseline by this ratio.",
+    )
+    parser.add_argument(
+        "--min-choice-gap",
+        type=float,
+        default=DEFAULT_MIN_CHOICE_GAP,
+        help="Best choice must exceed the second choice by this ratio for a single mark.",
+    )
+    parser.add_argument(
+        "--bubble-mask-scale",
+        type=float,
+        default=DEFAULT_BUBBLE_MASK_SCALE,
+        help="Fraction of each bubble radius used for dark-pixel scoring.",
+    )
+    parser.add_argument(
+        "--baseline-count",
+        type=int,
+        default=DEFAULT_BASELINE_COUNT,
+        help="Number of low-fill choices used to estimate the per-question blank baseline.",
+    )
     return parser.parse_args()
 
 
@@ -521,30 +582,6 @@ def main() -> None:
         "image": str(args.image),
         "layout": str(args.layout) if args.layout else None,
         "sheet_format": args.sheet_format,
-    parser.add_argument(
-        "--relative-fill-delta",
-        type=float,
-        default=DEFAULT_RELATIVE_FILL_DELTA,
-        help="Best choice must exceed the per-question blank baseline by this ratio.",
-    )
-    parser.add_argument(
-        "--min-choice-gap",
-        type=float,
-        default=DEFAULT_MIN_CHOICE_GAP,
-        help="Best choice must exceed the second choice by this ratio for a single mark.",
-    )
-    parser.add_argument(
-        "--bubble-mask-scale",
-        type=float,
-        default=DEFAULT_BUBBLE_MASK_SCALE,
-        help="Fraction of each bubble radius used for dark-pixel scoring.",
-    )
-    parser.add_argument(
-        "--baseline-count",
-        type=int,
-        default=DEFAULT_BASELINE_COUNT,
-        help="Number of low-fill choices used to estimate the per-question blank baseline.",
-    )
         "answer_key": str(args.answer_key),
         "pdf_page": args.pdf_page if args.image.suffix.lower() == ".pdf" else None,
         "pdf_dpi": args.pdf_dpi if args.image.suffix.lower() == ".pdf" else None,
@@ -556,6 +593,10 @@ def main() -> None:
         "score_percent": round((correct_count / len(results)) * 100, 2) if results else 0,
         "dark_threshold": args.dark_threshold,
         "min_fill_ratio": args.min_fill_ratio,
+        "relative_fill_delta": args.relative_fill_delta,
+        "min_choice_gap": args.min_choice_gap,
+        "bubble_mask_scale": args.bubble_mask_scale,
+        "baseline_count": args.baseline_count,
     }
 
     write_results(args.output_dir / "results.csv", results)
@@ -572,7 +613,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-        "relative_fill_delta": args.relative_fill_delta,
-        "min_choice_gap": args.min_choice_gap,
-        "bubble_mask_scale": args.bubble_mask_scale,
-        "baseline_count": args.baseline_count,
