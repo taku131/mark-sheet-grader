@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>小テスト（5月18日） 解答・解説</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172033;
+      --muted: #5f6b7a;
+      --line: #d9dee7;
+      --soft: #f6f8fb;
+      --accent: #2f7d32;
+      --accent-soft: #eaf6ea;
+      --paper: #ffffff;
+      --code: #26364a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.75;
+      color: var(--ink);
+      background: #fff;
+    }
+    header {
+      padding: 32px 20px 24px;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(180deg, #f5fbf5 0%, #fff 100%);
+    }
+    .inner,
+    main {
+      width: min(1120px, calc(100% - 32px));
+      margin: 0 auto;
+    }
+    main { padding-bottom: 64px; }
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.7rem, 3vw, 2.5rem);
+      line-height: 1.25;
+      letter-spacing: 0;
+    }
+    h2 {
+      margin: 36px 0 14px;
+      padding-left: 12px;
+      border-left: 6px solid var(--accent);
+      font-size: 1.4rem;
+    }
+    h3 { margin: 0 0 10px; font-size: 1.18rem; }
+    p { margin: 0 0 12px; }
+    .lead { max-width: 820px; color: var(--muted); }
+    .summary {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 18px 0 30px;
+      border: 1px solid var(--line);
+    }
+    .summary th,
+    .summary td {
+      border: 1px solid var(--line);
+      padding: 10px 12px;
+      text-align: center;
+    }
+    .summary th { background: var(--soft); font-weight: 700; }
+    .summary td.answer {
+      color: var(--accent);
+      font-size: 1.16rem;
+      font-weight: 800;
+    }
+    .question {
+      margin: 22px 0;
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--paper);
+    }
+    .answer-badge {
+      display: inline-flex;
+      align-items: center;
+      margin: 4px 0 12px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: #206323;
+      font-weight: 800;
+    }
+    .question-image {
+      margin: 14px 0 18px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #fff;
+    }
+    .question-image img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .question-image figcaption {
+      padding: 8px 10px;
+      color: var(--muted);
+      background: var(--soft);
+      font-size: .92rem;
+    }
+    .formula,
+    pre {
+      margin: 10px 0 14px;
+      padding: 12px 14px;
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--soft);
+      color: var(--code);
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      line-height: 1.6;
+    }
+    .logic { margin: 8px 0 0; padding-left: 1.2em; }
+    .logic li { margin: 4px 0; }
+    .note { color: var(--muted); font-size: .95rem; }
+    @media print {
+      header { background: #fff; }
+      body { font-size: 11pt; }
+      .question { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="inner">
+      <h1>小テスト（5月18日） 解答・解説</h1>
+      <p class="lead">1問ずつに分けたPDF（number1.pdf から number10.pdf）を元に、問題画像と解答・解説をまとめ直したHTMLです。</p>
+    </div>
+  </header>
+
+  <main>
+    <h2>解答一覧</h2>
+    <table class="summary" aria-label="解答一覧">
+      <thead>
+        <tr><th>問</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th></tr>
+      </thead>
+      <tbody>
+        <tr><th>答</th><td class="answer">ア</td><td class="answer">エ</td><td class="answer">オ</td><td class="answer">ウ</td><td class="answer">カ</td><td class="answer">エ</td><td class="answer">エ</td><td class="answer">キ</td><td class="answer">エ</td><td class="answer">イ</td></tr>
+      </tbody>
+    </table>
+
+    <section class="question">
+      <h3>問1：5×5画像の平均値・中央値</h3>
+      <div class="answer-badge">正解：ア</div>
+      <figure class="question-image"><img src="media/question01.png" alt="問1の問題"><figcaption>number1.pdf から作成</figcaption></figure>
+      <p>関数は中心 (3,3) からのチェビシェフ距離で値が決まります。中心は 4 が1個、中心の周囲は 2 が8個、外周は 0 が16個です。</p>
+      <pre>合計 = 4 * 1 + 2 * 8 + 0 * 16 = 20
+平均 = 20 / 25 = 0.8</pre>
+      <p>中央値は25個を小さい順に並べた13番目の値です。0が16個あるため中央値は 0 です。</p>
+    </section>
+
+    <section class="question">
+      <h3>問2：RGBカラー画像の色成分</h3>
+      <div class="answer-badge">正解：エ</div>
+      <figure class="question-image"><img src="media/question02.png" alt="問2の問題"><figcaption>number2.pdf から作成</figcaption></figure>
+      <p>赤成分では赤い花が明るく、青成分では青い花が明るく表示されます。図の対応から、①は &lt;3&gt;、②は &lt;2&gt; です。</p>
+    </section>
+
+    <section class="question">
+      <h3>問3：RGB成分画像の合成</h3>
+      <div class="answer-badge">正解：オ</div>
+      <figure class="question-image"><img src="media/question03.png" alt="問3の問題"><figcaption>number3.pdf から作成</figcaption></figure>
+      <p>RGB画像は、R成分を赤、G成分を緑、B成分を青として重ね合わせます。各成分画像で明るい部分ほど、その色の寄与が強くなります。</p>
+      <ul class="logic">
+        <li>G成分が強い部分は緑色に近くなります。</li>
+        <li>B成分が強い光は青から白っぽく見えます。</li>
+        <li>R成分が強い部分は赤や橙に近くなります。</li>
+      </ul>
+      <p>この対応が最も自然なのはオです。</p>
+    </section>
+
+    <section class="question">
+      <h3>問4：ヒストグラムから中央値を求める</h3>
+      <div class="answer-badge">正解：ウ</div>
+      <figure class="question-image"><img src="media/question04.png" alt="問4の問題"><figcaption>number4.pdf から作成</figcaption></figure>
+      <p>5×5画像なので画素数は25個、中央値は小さい順に並べた13番目の値です。</p>
+      <pre>値1: 2個 -> 累積 2
+値2: 6個 -> 累積 8
+値3: 4個 -> 累積 12
+値4: 5個 -> 累積 17</pre>
+      <p>13番目は値4に入るため、中央値は 4 です。</p>
+    </section>
+
+    <section class="question">
+      <h3>問5：HSVの各成分</h3>
+      <div class="answer-badge">正解：カ</div>
+      <figure class="question-image"><img src="media/question05.png" alt="問5の問題"><figcaption>number5.pdf から作成</figcaption></figure>
+      <p>色相 H は色の種類、彩度 S は色の鮮やかさ、明度 V は明るさを表します。図の特徴から、&lt;1&gt; は V、&lt;2&gt; は S、&lt;3&gt; は H に対応します。</p>
+    </section>
+
+    <section class="question">
+      <h3>問6：空間フィルタの計算</h3>
+      <div class="answer-badge">正解：エ</div>
+      <figure class="question-image"><img src="media/question06.png" alt="問6の問題"><figcaption>number6.pdf から作成</figcaption></figure>
+      <p>3×3フィルタは左上、中央、右下の対角成分だけが 1/3 です。赤い2×2領域で対応位置の値を掛けて足し合わせると、左上と右下だけが 1/3 になります。</p>
+      <pre>出力 = [[1/3, 0],
+        [0,   1/3]]</pre>
+    </section>
+
+    <section class="question">
+      <h3>問7：3×3メディアンフィルタ</h3>
+      <div class="answer-badge">正解：エ</div>
+      <figure class="question-image"><img src="media/question07.png" alt="問7の問題"><figcaption>number7.pdf から作成</figcaption></figure>
+      <p>メディアンフィルタは、3×3近傍の値を並べたときの中央値で注目画素を置き換えます。孤立した白点は周囲の多数派である灰色に吸収され、まとまった白領域は残ります。</p>
+    </section>
+
+    <section class="question">
+      <h3>問8：階調変換で出力値が入力値以上になる範囲</h3>
+      <div class="answer-badge">正解：キ</div>
+      <figure class="question-image"><img src="media/question08.png" alt="問8の問題"><figcaption>number8.pdf から作成</figcaption></figure>
+      <p>変換後の出力値が入力値以上かどうかは、変換曲線が直線 y=x より上側、または同じ位置にあるかで判断します。図では①、②、③のすべてで条件を満たします。</p>
+    </section>
+
+    <section class="question">
+      <h3>問9：出力例から空間フィルタを推定する</h3>
+      <div class="answer-badge">正解：エ</div>
+      <figure class="question-image"><img src="media/question09.png" alt="問9の問題"><figcaption>number9.pdf から作成</figcaption></figure>
+      <p>出力例の 210 は、対象の3×3近傍に対して上と左を足し、右と下を引く計算で得られます。</p>
+      <pre>140 + 183 - 78 - 35 = 210</pre>
+      <p>右側の出力例も同じフィルタで一致するため、答えはエです。</p>
+    </section>
+
+    <section class="question">
+      <h3>問10：鮮鋭化フィルタの出力画像</h3>
+      <div class="answer-badge">正解：イ</div>
+      <figure class="question-image"><img src="media/question10.png" alt="問10の問題"><figcaption>number10.pdf から作成</figcaption></figure>
+      <p>フィルタは中心画素を強く残し、上下左右との差を強調する鮮鋭化フィルタです。</p>
+      <pre> 0 -1  0
+-1  5 -1
+ 0 -1  0</pre>
+      <p>明暗の境界だけが強く変化し、一定領域は大きく変わらないため、境界に黒い縦線が現れるイが該当します。</p>
+    </section>
+
+    <p class="note">作成日：2026年6月15日。問題画像は同じフォルダ内の number1.pdf から number10.pdf をPNG化して参照しています。</p>
+  </main>
+</body>
+</html>

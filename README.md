@@ -147,6 +147,47 @@ The current sheet has a handwritten student ID box, not digit bubbles. The scrip
 student ID crop for checking, and writes the value passed with `--student-id` to `summary.csv`.
 For fully automatic student ID scanning, the sheet should be changed to a digit-bubble format.
 
+## Batch Grade All Students
+
+Use `batch_grade_sheets.py` when student IDs are not needed and you want a score written in the
+upper-right corner of each scanned page. It gives 1 point per question.
+
+If the scans are separate PDF/image files in one folder:
+
+```powershell
+py -3.12 .\batch_grade_sheets.py `
+  --input ".\student_scans" `
+  --answer-key ".\sample\answer_key_aiueokaki_template.csv" `
+  --output-dir ".\outputs\batch_scored"
+```
+
+If all students are in one multi-page PDF:
+
+```powershell
+py -3.12 .\batch_grade_sheets.py `
+  --input ".\student_scans\all_students.pdf" `
+  --pdf-pages all `
+  --answer-key ".\sample\answer_key_aiueokaki_template.csv" `
+  --output-dir ".\outputs\batch_scored"
+```
+
+Outputs:
+
+- `summary.csv`: one row per scanned page with score and output file paths.
+- `scored_pdf/`: one PDF per page with the score printed in the upper-right corner.
+- `scored_png/`: PNG versions of the scored pages for quick checking.
+- `annotated/`: mark-detection check images.
+- `results/`: question-by-question grading CSV files.
+- `all_scored.pdf`: one combined PDF containing all scored pages.
+
+The default score label is `correct/total`, for example `8/10`. To change it:
+
+```powershell
+py -3.12 .\batch_grade_sheets.py `
+  --input ".\student_scans" `
+  --score-label "{correct} / {total}"
+```
+
 ## Realtime AR Prototype
 
 An experimental browser version is in:
